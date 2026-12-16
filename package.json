@@ -37,28 +37,27 @@
     "package:mac": "npm run build && electron-builder --mac",
     "package:dir": "npm run build && electron-builder --win --dir"
   },
-  "dependencies": {
+  "dependencies": {},
+  "devDependencies": {
     "@fontsource/inter": "^5.2.6",
     "@fontsource/jetbrains-mono": "^5.2.6",
-    "dompurify": "^3.2.6",
-    "highlight.js": "^11.11.1",
-    "katex": "^0.16.22",
-    "lucide-react": "^0.511.0",
-    "marked": "^15.0.12",
-    "mermaid": "^11.6.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0"
-  },
-  "devDependencies": {
     "@types/dompurify": "^3.2.0",
     "@types/node": "^22.15.29",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.5.2",
+    "dompurify": "^3.2.6",
     "electron": "^36.3.2",
     "electron-builder": "^26.0.12",
     "esbuild": "^0.25.5",
+    "highlight.js": "^11.11.1",
+    "katex": "^0.16.22",
+    "lucide-react": "^0.511.0",
+    "marked": "^15.0.12",
+    "mermaid": "^11.6.0",
     "playwright": "^1.52.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
     "vitest": "^3.1.4"

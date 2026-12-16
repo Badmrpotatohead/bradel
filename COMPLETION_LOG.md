@@ -8,3 +8,10 @@ Append entries here after every prompt ships. See CLAUDE.md for format.
 **Commit:** 40c06ab
 **Files changed:** electron/main.ts, electron/pathUtils.ts, electron/preload.ts, src/App.tsx, src/shared/types.ts, src/lib/unsaved.ts (new), tests/safety.test.ts (new)
 **Notes:** Links to local files now open only pictures, PDFs and text files directly; other types show a warning with Show in Folder. Closing a tab with unsaved edits asks Save / Don't Save / Cancel; closing the window with unsaved edits warns. Also fixed a bug already on main: files passed at launch (double-click) opened as an inactive tab behind the welcome screen. Checked with 12 unit tests and a 16-step Playwright run against the built Electron app (native dialogs stubbed). Not tested on macOS or in a packaged installer.
+
+## PROMPT #2 — Shrink the packaged app
+**Status:** ✅ Shipped
+**Date:** 2026-12-16
+**Commit:** bf51035
+**Files changed:** package.json, package-lock.json
+**Notes:** app.asar held a second copy of libraries Vite already bundles (162 MB of node_modules). Moving them to devDependencies: app.asar 180 MB → 7.1 MB, Windows installer 130 MB → 95 MB (the remainder is the Electron runtime). Checked by packaging the Windows installer and launching the packaged app: callouts, Mermaid, code highlighting, KaTeX, tables, icons and the Inter font all render. Also checked live reload's single-file watcher on Windows: it survives atomic saves, so no change there; not tested on macOS. Not changed: the asset protocol still serves any path (offered as a follow-up).
