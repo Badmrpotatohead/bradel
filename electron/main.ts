@@ -9,6 +9,7 @@ import {
   findCompanionImagePath,
   getMimeType,
   isMarkdownPath,
+  isSafeToOpenDirectly,
   resolveMarkdownLocalPath,
 } from './pathUtils';
 
@@ -32,6 +33,8 @@ const watchers = new Map<string, fs.FSWatcher>();
 const debounceTimers = new Map<string, NodeJS.Timeout>();
 const recentOwnSaves = new Map<string, number>();
 let initialFilePaths: string[] = [];
+// Names of open documents with unsaved edits, reported by the renderer.
+let unsavedDocumentNames: string[] = [];
 
 const DEFAULT_PREFS: PersistedPrefs = {
   theme: 'light',
@@ -348,8 +351,30 @@ function createWindow(): void {
     void mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   }
 
+  mainWindow.on('close', (event) => {
+    if (unsavedDocumentNames.length === 0 || !mainWindow) return;
+    const count = unsavedDocumentNames.length;
+    const listed = unsavedDocumentNames.slice(0, 5).join(', ') + (count > 5 ? `, and ${count - 5} more` : '');
+    const response = dialog.showMessageBoxSync(mainWindow, {
+      type: 'warning',
+      title: 'Bradel',
+      message: count === 1 ? 'You have unsaved changes.' : `You have unsaved changes in ${count} documents.`,
+      detail: `${listed}\n\nIf you close Bradel now, these changes will be lost.`,
+      buttons: ['Cancel', 'Close Without Saving'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (response === 0) {
+      event.preventDefault();
+    } else {
+      unsavedDocumentNames = [];
+    }
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
+    unsavedDocumentNames = [];
   });
 }
 
@@ -519,7 +544,32 @@ ipcMain.handle('bradel:save-file-as', async (_event, suggestedName: string, cont
   }
 });
 
-ipcMain.handle('bradel:watch-file', (_event, filePath: string) => {
+ipcMain.handle('bradel:set-unsaved-documents', (_event, names: unknown) => {
+  unsavedDocumentNames = Array.isArray(names)
+    ? names.filter((n): n is string => typeof n === 'string').slice(0, 200)
+    : [];
+});
+
+ipcMain.handle('bradel:confirm-close-unsaved', async (_event, fileName: string) => {
+  const win = mainWindow ?? BrowserWindow.getFocusedWindow();
+  const name = typeof fileName === 'string' && fileName ? fileName : 'this document';
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title: 'Bradel',
+    message: `Save changes to ${name}?`,
+    detail: "Your changes will be lost if you don't save them.",
+    buttons: ['Save', "Don't Save", 'Cancel'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true,
+  };
+  const { response } = win
+    ? await dialog.showMessageBox(win, options)
+    : await dialog.showMessageBox(options);
+  return response === 0 ? 'save' : response === 1 ? 'discard' : 'cancel';
+});
+
+ipcMain.handle('bradel:watch-file',(_event, filePath: string) => {
   watchDocument(filePath);
 });
 
@@ -600,10 +650,42 @@ ipcMain.handle('bradel:reveal-in-folder', (_event, targetPath: string) => {
 });
 
 ipcMain.handle('bradel:open-external', async (_event, target: string) => {
+  if (typeof target !== 'string' || !target) return;
   if (/^https?:/i.test(target) || /^mailto:/i.test(target)) {
     await shell.openExternal(target);
-  } else if (fs.existsSync(target)) {
-    await shell.openPath(path.normalize(target));
+    return;
+  }
+
+  const localPath = path.normalize(target);
+  if (!fs.existsSync(localPath)) return;
+
+  const stat = fs.statSync(localPath);
+  if (stat.isDirectory() || isSafeToOpenDirectly(localPath)) {
+    await shell.openPath(localPath);
+    return;
+  }
+
+  // Any other file type could run a program, so never open it from a link.
+  // Offer to show it in its folder; the user can open it from there themselves.
+  const win = mainWindow ?? BrowserWindow.getFocusedWindow();
+  const revealLabel = process.platform === 'darwin' ? 'Show in Finder' : 'Show in Folder';
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title: 'Bradel',
+    message: `Bradel did not open ${path.basename(localPath)}.`,
+    detail:
+      'Links in a document only open pictures, PDFs and text files directly, because other file types can run programs. ' +
+      'Show the file in its folder if you want to open it yourself.',
+    buttons: [revealLabel, 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  };
+  const { response } = win
+    ? await dialog.showMessageBox(win, options)
+    : await dialog.showMessageBox(options);
+  if (response === 0) {
+    shell.showItemInFolder(localPath);
   }
 });
 

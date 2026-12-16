@@ -124,6 +124,40 @@ export function findCompanionImagePath(docPath: string, candidate: string): stri
   return null;
 }
 
+/**
+ * File types a link in a document may open directly in the system's default app.
+ * Kept to documents and pictures that do not run code when opened. Anything else
+ * (.exe, .bat, .cmd, .ps1, .lnk, .url, .js, .html, .svg, .app, .command, ...) is
+ * shown in its folder instead, so a link in an untrusted Markdown file can never
+ * launch a program with one click.
+ */
+const SAFE_DIRECT_OPEN_EXTS = new Set([
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.avif',
+  '.bmp',
+  '.pdf',
+  '.txt',
+  '.csv',
+  '.tsv',
+  '.log',
+  '.json',
+  '.md',
+  '.markdown',
+  '.mdown',
+  '.mkd',
+]);
+
+export function isSafeToOpenDirectly(filePath: string): boolean {
+  // Compare the exact final extension: trailing dots, spaces or ":stream" suffixes
+  // produce an extension outside the list and are refused.
+  const ext = path.extname(filePath).toLowerCase();
+  return SAFE_DIRECT_OPEN_EXTS.has(ext);
+}
+
 export function buildAssetUrl(absolutePath: string): string {
   return `bradel-asset://local/?path=${encodeURIComponent(path.normalize(absolutePath))}`;
 }

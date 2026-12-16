@@ -53,6 +53,8 @@ export interface BradelAPI {
   readFile: (filePath: string) => Promise<LoadedDocument>;
   saveFile: (filePath: string, content: string) => Promise<{ ok: boolean; mtimeMs: number; error?: string }>;
   saveFileAs: (suggestedName: string, content: string) => Promise<{ ok: boolean; filePath?: string; mtimeMs?: number; error?: string }>;
+  setUnsavedDocuments: (names: string[]) => Promise<void>;
+  confirmCloseUnsaved: (fileName: string) => Promise<'save' | 'discard' | 'cancel'>;
   watchFile: (filePath: string) => Promise<void>;
   unwatchFile: (filePath: string) => Promise<void>;
   getPrefs: () => Promise<PersistedPrefs>;

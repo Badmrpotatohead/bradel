@@ -31,6 +31,7 @@ import type {
 } from './shared/types';
 import { renderMarkdownDocument } from './lib/markdown';
 import { SAMPLE_GUIDE_MARKDOWN } from './lib/sampleGuide';
+import { NEW_DOCUMENT_TEMPLATE, needsSavePrompt, unsavedDocumentNames } from './lib/unsaved';
 import { MarkdownView } from './components/MarkdownView';
 import { Sidebar, type SidebarTab } from './components/Sidebar';
 import { Lightbox } from './components/Lightbox';
@@ -111,6 +112,28 @@ export const App: React.FC = () => {
     [tabs, activeTabId],
   );
 
+  // Latest tabs for async flows (close prompts) that outlive a render.
+  const tabsRef = useRef<DocumentTab[]>(tabs);
+  tabsRef.current = tabs;
+
+  // Tell the main process which documents have unsaved edits, so closing the
+  // window can warn first. In a plain browser, use the beforeunload prompt.
+  const unsavedNamesKey = useMemo(() => JSON.stringify(unsavedDocumentNames(tabs)), [tabs]);
+  useEffect(() => {
+    const names = JSON.parse(unsavedNamesKey) as string[];
+    if (window.bradel?.setUnsavedDocuments) {
+      void window.bradel.setUnsavedDocuments(names);
+      return;
+    }
+    if (names.length === 0) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [unsavedNamesKey]);
+
   const showToast = useCallback((text: string, kind: 'info' | 'error' = 'info') => {
     setToast({ text, kind });
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -135,16 +158,29 @@ export const App: React.FC = () => {
   // Helper to open loaded documents into tabs (deduplicating by filePath)
   const openLoadedDocuments = useCallback((docs: LoadedDocument[]) => {
     if (docs.length === 0) return;
+
+    // Decide the tab to activate now, not inside the setTabs updater: React runs
+    // updaters later, so a value assigned there is not set yet when read below.
+    const sameFile = (t: DocumentTab, doc: LoadedDocument) =>
+      Boolean(t.filePath) && t.filePath.toLowerCase() === doc.filePath.toLowerCase();
+    const newTabs = new Map<LoadedDocument, DocumentTab>();
     let targetActiveId: string | null = null;
+    for (const doc of docs) {
+      const existing = tabsRef.current.find((t) => sameFile(t, doc));
+      if (existing) {
+        targetActiveId = existing.id;
+      } else {
+        const created = createTabFromDoc(doc);
+        newTabs.set(doc, created);
+        targetActiveId = created.id;
+      }
+    }
 
     setTabs((prev) => {
       const next = [...prev];
       for (const doc of docs) {
-        const existingIdx = next.findIndex(
-          (t) => t.filePath && t.filePath.toLowerCase() === doc.filePath.toLowerCase(),
-        );
+        const existingIdx = next.findIndex((t) => sameFile(t, doc));
         if (existingIdx >= 0) {
-          targetActiveId = next[existingIdx].id;
           // Refresh content if clean
           if (next[existingIdx].content === next[existingIdx].savedContent) {
             next[existingIdx] = {
@@ -156,9 +192,7 @@ export const App: React.FC = () => {
             };
           }
         } else {
-          const created = createTabFromDoc(doc);
-          next.push(created);
-          targetActiveId = created.id;
+          next.push(newTabs.get(doc) ?? createTabFromDoc(doc));
         }
       }
       return next;
@@ -375,7 +409,7 @@ export const App: React.FC = () => {
       id: `tab-${tabSeq++}`,
       filePath: '',
       fileName: 'Untitled.md',
-      content: '# Untitled\n\n',
+      content: NEW_DOCUMENT_TEMPLATE,
       savedContent: '',
       mtimeMs: Date.now(),
       viewMode: 'split',
@@ -417,52 +451,56 @@ export const App: React.FC = () => {
           }
         }
         const next = prev.filter((t) => t.id !== tabId);
-        if (activeTabId === tabId) {
-          const fallback = next[Math.min(idx, next.length - 1)] ?? null;
-          setActiveTabId(fallback?.id ?? null);
-        }
+        const fallback = next[Math.min(idx, next.length - 1)] ?? null;
+        setActiveTabId((current) => (current === tabId ? fallback?.id ?? null : current));
         return next;
       });
       setLightboxIndex(null);
     },
-    [activeTabId],
+    [],
   );
 
-  const handleSave = useCallback(async () => {
-    if (!activeTab) return;
-    if (!window.bradel) {
-      setTabs((prev) =>
-        prev.map((t) => (t.id === activeTab.id ? { ...t, savedContent: t.content } : t)),
-      );
-      showToast('Saved changes');
-      return;
-    }
-    if (activeTab.filePath) {
-      const res = await window.bradel.saveFile(activeTab.filePath, activeTab.content);
-      if (res.ok) {
-        setTabs((prev) =>
-          prev.map((t) =>
-            t.id === activeTab.id
-              ? { ...t, savedContent: t.content, mtimeMs: res.mtimeMs, externalUpdate: null }
-              : t,
-          ),
-        );
-        showToast(`Saved ${activeTab.fileName}`);
-      } else {
-        showToast(`Could not save: ${res.error ?? 'Unknown error'}`, 'error');
+  /**
+   * Saves one tab. Returns true only when its content is now on disk, so callers
+   * closing the tab never discard work after a failed or cancelled save.
+   * Each tab is marked saved with the exact text that was written, so typing
+   * during the save still shows as unsaved.
+   */
+  const saveTab = useCallback(
+    async (tab: DocumentTab): Promise<boolean> => {
+      const written = tab.content;
+      if (!window.bradel) {
+        setTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, savedContent: written } : t)));
+        showToast('Saved changes');
+        return true;
       }
-    } else {
-      const res = await window.bradel.saveFileAs(activeTab.fileName, activeTab.content);
+      if (tab.filePath) {
+        const res = await window.bradel.saveFile(tab.filePath, written);
+        if (res.ok) {
+          setTabs((prev) =>
+            prev.map((t) =>
+              t.id === tab.id
+                ? { ...t, savedContent: written, mtimeMs: res.mtimeMs, externalUpdate: null }
+                : t,
+            ),
+          );
+          showToast(`Saved ${tab.fileName}`);
+          return true;
+        }
+        showToast(`Could not save ${tab.fileName}: ${res.error ?? 'Unknown error'}`, 'error');
+        return false;
+      }
+      const res = await window.bradel.saveFileAs(tab.fileName, written);
       if (res.ok && res.filePath) {
-        const newName = res.filePath.split(/[\\/]/).pop() || activeTab.fileName;
+        const newName = res.filePath.split(/[\\/]/).pop() || tab.fileName;
         setTabs((prev) =>
           prev.map((t) =>
-            t.id === activeTab.id
+            t.id === tab.id
               ? {
                   ...t,
                   filePath: res.filePath!,
                   fileName: newName,
-                  savedContent: t.content,
+                  savedContent: written,
                   mtimeMs: res.mtimeMs ?? Date.now(),
                   externalUpdate: null,
                 }
@@ -471,9 +509,50 @@ export const App: React.FC = () => {
         );
         void window.bradel.watchFile(res.filePath);
         showToast(`Saved as ${newName}`);
+        return true;
       }
-    }
-  }, [activeTab, showToast]);
+      if (res.error) {
+        showToast(`Could not save ${tab.fileName}: ${res.error}`, 'error');
+      }
+      return false;
+    },
+    [showToast],
+  );
+
+  const handleSave = useCallback(async () => {
+    if (!activeTab) return;
+    await saveTab(activeTab);
+  }, [activeTab, saveTab]);
+
+  /**
+   * Closes a tab, first asking what to do with unsaved edits:
+   * Save (close only if the save succeeds), Don't Save, or Cancel.
+   */
+  const requestCloseTab = useCallback(
+    async (tabId: string) => {
+      const tab = tabsRef.current.find((t) => t.id === tabId);
+      if (!tab) return;
+      if (needsSavePrompt(tab)) {
+        setActiveTabId(tabId);
+        let choice: 'save' | 'discard' | 'cancel';
+        if (window.bradel?.confirmCloseUnsaved) {
+          choice = await window.bradel.confirmCloseUnsaved(tab.fileName);
+        } else {
+          choice = window.confirm(`${tab.fileName} has unsaved changes. Close it and lose them?`)
+            ? 'discard'
+            : 'cancel';
+        }
+        if (choice === 'cancel') return;
+        if (choice === 'save') {
+          const latest = tabsRef.current.find((t) => t.id === tabId) ?? tab;
+          const saved = await saveTab(latest);
+          if (!saved) return;
+        }
+      }
+      handleCloseTab(tabId);
+    },
+    [handleCloseTab, saveTab],
+  );
 
   const handleSetViewMode = useCallback(
     (mode: ViewMode) => {
@@ -548,7 +627,7 @@ export const App: React.FC = () => {
       if (action === 'open') void handleOpenDialog();
       else if (action === 'new') handleNewDocument();
       else if (action === 'save') void handleSave();
-      else if (action === 'close-tab' && activeTab) handleCloseTab(activeTab.id);
+      else if (action === 'close-tab' && activeTab) void requestCloseTab(activeTab.id);
       else if (action === 'find' && activeTab) setFindOpen(true);
       else if (action === 'toggle-sidebar') handleToggleSidebar();
       else if (action === 'toggle-theme') handleToggleTheme();
@@ -560,7 +639,7 @@ export const App: React.FC = () => {
     });
   }, [
     activeTab,
-    handleCloseTab,
+    requestCloseTab,
     handleNewDocument,
     handleOpenDialog,
     handleSave,
@@ -587,7 +666,7 @@ export const App: React.FC = () => {
         void handleSave();
       } else if (key === 'w' && activeTab) {
         e.preventDefault();
-        handleCloseTab(activeTab.id);
+        void requestCloseTab(activeTab.id);
       } else if (key === 'f' && activeTab) {
         e.preventDefault();
         setFindOpen(true);
@@ -608,7 +687,7 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     activeTab,
-    handleCloseTab,
+    requestCloseTab,
     handleNewDocument,
     handleOpenDialog,
     handleSave,
@@ -732,7 +811,7 @@ export const App: React.FC = () => {
                     className="bradel-tab-close"
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleCloseTab(tab.id);
+                      void requestCloseTab(tab.id);
                     }}
                     aria-label={`Close ${tab.fileName}`}
                   >
