@@ -158,6 +158,26 @@ export function isSafeToOpenDirectly(filePath: string): boolean {
   return SAFE_DIRECT_OPEN_EXTS.has(ext);
 }
 
+/**
+ * Returns the real path of an image file the asset server may serve, or null.
+ * Only existing regular files with an image extension qualify, checked on both
+ * the requested path and its real path, so a link named "shot.png" that points
+ * at a key or .env file is refused.
+ */
+export function resolveServableImagePath(requestedPath: string): string | null {
+  if (!requestedPath) return null;
+  const normalized = path.normalize(requestedPath);
+  if (!isImagePath(normalized)) return null;
+  try {
+    const real = fs.realpathSync(normalized);
+    if (!isImagePath(real)) return null;
+    if (!fs.statSync(real).isFile()) return null;
+    return real;
+  } catch {
+    return null;
+  }
+}
+
 export function buildAssetUrl(absolutePath: string): string {
   return `bradel-asset://local/?path=${encodeURIComponent(path.normalize(absolutePath))}`;
 }
