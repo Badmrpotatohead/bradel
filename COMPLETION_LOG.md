@@ -22,3 +22,10 @@ Append entries here after every prompt ships. See CLAUDE.md for format.
 **Commit:** 6e6f3fb
 **Files changed:** electron/main.ts, electron/pathUtils.ts, tests/safety.test.ts
 **Notes:** bradel-asset:// now serves only existing image files (extension checked on the requested path and its real path); HTML export inlining uses the same rule. Checked with 4 new unit tests and in the built app: embedded images and screenshot chips load; .env, .md and the system hosts file return 404. Images with no file extension will no longer load.
+
+## PROMPT #4 — Stop CI failing when no macOS runner is free
+**Status:** ✅ Shipped
+**Date:** 2026-12-16
+**Commit:** 2831d9b
+**Files changed:** .github/workflows/ci.yml
+**Notes:** Red CI runs on main were all the macOS job never getting a hosted runner (cancelled after 15 minutes in the queue); Ubuntu and Windows passed each time. Removed macOS from the CI matrix since CI only runs OS-independent unit tests and a build. Release workflow unchanged; it still builds on macOS and can hit the same queue delay.
