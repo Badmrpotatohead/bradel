@@ -1,0 +1,148 @@
+import path from 'node:path';
+import fs from 'node:fs';
+
+const IMAGE_EXTS = new Set([
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.svg',
+  '.avif',
+  '.bmp',
+  '.ico',
+]);
+
+const MARKDOWN_EXTS = new Set(['.md', '.markdown', '.mdx', '.mdown', '.mkd']);
+
+export function isImagePath(filePath: string): boolean {
+  const clean = stripQueryAndHash(filePath).toLowerCase();
+  return IMAGE_EXTS.has(path.extname(clean));
+}
+
+export function isMarkdownPath(filePath: string): boolean {
+  const clean = stripQueryAndHash(filePath).toLowerCase();
+  return MARKDOWN_EXTS.has(path.extname(clean));
+}
+
+export function isExternalUrl(raw: string): boolean {
+  return /^(https?:|mailto:|tel:|data:|blob:)/i.test(raw.trim());
+}
+
+export function stripQueryAndHash(raw: string): string {
+  const idxHash = raw.indexOf('#');
+  const noHash = idxHash >= 0 ? raw.slice(0, idxHash) : raw;
+  const idxQuery = noHash.indexOf('?');
+  return idxQuery >= 0 ? noHash.slice(0, idxQuery) : noHash;
+}
+
+export function safeDecodeUri(str: string): string {
+  try {
+    return decodeURIComponent(str);
+  } catch {
+    return str;
+  }
+}
+
+/**
+ * Resolves any Markdown href/src (file:/// URI, Windows drive path, POSIX path, or relative path)
+ * into a normalized local filesystem path.
+ */
+export function resolveMarkdownLocalPath(docPath: string, rawHref: string): string {
+  const trimmed = rawHref.trim().replace(/^<|>$/g, '');
+  const clean = stripQueryAndHash(trimmed);
+
+  // file:// URI
+  if (/^file:\/\//i.test(clean)) {
+    let pathname = clean.replace(/^file:\/\//i, '');
+    pathname = safeDecodeUri(pathname);
+    // Windows drive form: /C:/Users/... -> C:/Users/...
+    if (/^\/[a-zA-Z]:[\\/]/.test(pathname)) {
+      pathname = pathname.slice(1);
+    }
+    return path.normalize(pathname);
+  }
+
+  const decoded = safeDecodeUri(clean);
+
+  // Absolute Windows drive path: C:/... or C:\...
+  if (/^[a-zA-Z]:[\\/]/.test(decoded)) {
+    return path.normalize(decoded);
+  }
+
+  // Leading slash before Windows drive: /C:/...
+  if (/^\/[a-zA-Z]:[\\/]/.test(decoded)) {
+    return path.normalize(decoded.slice(1));
+  }
+
+  // UNC path: \\server\share\...
+  if (decoded.startsWith('\\\\')) {
+    return path.normalize(decoded);
+  }
+
+  // Relative to the open document's folder
+  if (docPath) {
+    const baseDir = path.dirname(docPath);
+    return path.resolve(baseDir, decoded);
+  }
+
+  return path.resolve(decoded);
+}
+
+/**
+ * Given a bare screenshot filename (like "08_shift1_loading_or_intro.png") found in inline code
+ * or notes, checks standard sibling locations (docDir/evidence/, docDir/screenshots/, docDir/images/, docDir/).
+ */
+export function findCompanionImagePath(docPath: string, candidate: string): string | null {
+  if (!docPath || !candidate) return null;
+  const clean = stripQueryAndHash(candidate.trim());
+  if (!isImagePath(clean)) return null;
+
+  // If it already looks like a full/relative path, try direct resolution first
+  const direct = resolveMarkdownLocalPath(docPath, clean);
+  if (fs.existsSync(direct) && fs.statSync(direct).isFile()) {
+    return direct;
+  }
+
+  const baseName = path.basename(clean);
+  const docDir = path.dirname(docPath);
+  const searchDirs = [
+    path.join(docDir, 'evidence'),
+    path.join(docDir, 'screenshots'),
+    path.join(docDir, 'images'),
+    path.join(docDir, 'assets'),
+    docDir,
+  ];
+
+  for (const dir of searchDirs) {
+    const full = path.join(dir, baseName);
+    if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+      return full;
+    }
+  }
+
+  return null;
+}
+
+export function buildAssetUrl(absolutePath: string): string {
+  return `bradel-asset://local/?path=${encodeURIComponent(path.normalize(absolutePath))}`;
+}
+
+export function getMimeType(filePath: string): string {
+  const ext = path.extname(filePath).toLowerCase();
+  switch (ext) {
+    case '.png': return 'image/png';
+    case '.jpg':
+    case '.jpeg': return 'image/jpeg';
+    case '.gif': return 'image/gif';
+    case '.webp': return 'image/webp';
+    case '.svg': return 'image/svg+xml';
+    case '.avif': return 'image/avif';
+    case '.bmp': return 'image/bmp';
+    case '.ico': return 'image/x-icon';
+    case '.mp4': return 'video/mp4';
+    case '.webm': return 'video/webm';
+    case '.pdf': return 'application/pdf';
+    default: return 'application/octet-stream';
+  }
+}
