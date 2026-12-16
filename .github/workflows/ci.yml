@@ -12,7 +12,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS is left out on purpose: the tests and build are plain TypeScript
+        # and give the same result here, while hosted macOS runners are often
+        # unavailable and the queued job is cancelled, failing the whole run.
+        # The Release workflow still builds and signs the Mac app on macOS.
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
