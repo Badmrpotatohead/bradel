@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { isSafeToOpenDirectly } from '../electron/pathUtils';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { isSafeToOpenDirectly, resolveServableImagePath } from '../electron/pathUtils';
 import { NEW_DOCUMENT_TEMPLATE, needsSavePrompt, unsavedDocumentNames } from '../src/lib/unsaved';
 
 describe('isSafeToOpenDirectly', () => {
@@ -76,5 +79,42 @@ describe('needsSavePrompt', () => {
         { filePath: '', fileName: 'Untitled.md', content: NEW_DOCUMENT_TEMPLATE, savedContent: '' },
       ]),
     ).toEqual(['b.md']);
+  });
+});
+
+describe('resolveServableImagePath', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bradel-asset-'));
+  const png = path.join(dir, 'shot.png');
+  const secret = path.join(dir, 'id_rsa');
+  const env = path.join(dir, '.env');
+  fs.writeFileSync(png, 'png');
+  fs.writeFileSync(secret, 'key');
+  fs.writeFileSync(env, 'TOKEN=1');
+  fs.mkdirSync(path.join(dir, 'folder.png'));
+
+  it('serves an existing image file', () => {
+    expect(resolveServableImagePath(png)).toBe(fs.realpathSync(png));
+  });
+
+  it('refuses files that are not images', () => {
+    expect(resolveServableImagePath(secret)).toBeNull();
+    expect(resolveServableImagePath(env)).toBeNull();
+    expect(resolveServableImagePath(path.join(dir, 'notes.md'))).toBeNull();
+  });
+
+  it('refuses missing files, folders and empty paths', () => {
+    expect(resolveServableImagePath(path.join(dir, 'missing.png'))).toBeNull();
+    expect(resolveServableImagePath(path.join(dir, 'folder.png'))).toBeNull();
+    expect(resolveServableImagePath('')).toBeNull();
+  });
+
+  it('refuses an image-named link that points at a secret', () => {
+    const link = path.join(dir, 'disguised.png');
+    try {
+      fs.symlinkSync(secret, link, 'file');
+    } catch {
+      return; // creating symlinks needs extra rights on some Windows setups
+    }
+    expect(resolveServableImagePath(link)).toBeNull();
   });
 });

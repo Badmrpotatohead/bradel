@@ -11,6 +11,7 @@ import {
   isMarkdownPath,
   isSafeToOpenDirectly,
   resolveMarkdownLocalPath,
+  resolveServableImagePath,
 } from './pathUtils';
 
 const execFileAsync = promisify(execFile);
@@ -169,8 +170,8 @@ function buildSelfContainedHtml(title: string, renderedHtml: string, theme: 'lig
     /src="bradel-asset:\/\/local\/\?path=([^"]+)"/g,
     (fullMatch, encodedPath: string) => {
       try {
-        const localPath = decodeURIComponent(encodedPath);
-        if (!fs.existsSync(localPath)) return fullMatch;
+        const localPath = resolveServableImagePath(decodeURIComponent(encodedPath));
+        if (!localPath) return fullMatch;
         const stat = fs.statSync(localPath);
         if (stat.size > 15 * 1024 * 1024) return fullMatch;
         const mime = getMimeType(localPath);
@@ -440,9 +441,10 @@ if (!gotLock) {
         if (!rawPath) {
           return new Response('Missing path', { status: 400 });
         }
-        const resolved = path.normalize(rawPath);
-        if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
-          return new Response('File not found', { status: 404 });
+        // Serve only image files: documents embed pictures, nothing else.
+        const resolved = resolveServableImagePath(rawPath);
+        if (!resolved) {
+          return new Response('Not found', { status: 404 });
         }
         const data = await fs.promises.readFile(resolved);
         return new Response(data, {
