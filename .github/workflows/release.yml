@@ -61,7 +61,7 @@ jobs:
           }
 
       - name: Unpack Windows app for signing
-        run: npx electron-builder --win --x64 --dir
+        run: npx electron-builder --win --x64 --dir --publish never
 
       - name: Sign unpacked Bradel.exe with Azure Trusted Signing
         if: steps.azure_check.outputs.enabled == 'true'
@@ -79,7 +79,7 @@ jobs:
           timestamp-digest: SHA256
 
       - name: Package Windows NSIS installer and portable executable
-        run: npx electron-builder --win --x64 --prepackaged release/win-unpacked
+        run: npx electron-builder --win --x64 --prepackaged release/win-unpacked --publish never
 
       - name: Sign Windows installers with Azure Trusted Signing
         if: steps.azure_check.outputs.enabled == 'true'
@@ -151,13 +151,13 @@ jobs:
         env:
           CSC_LINK: ${{ secrets.APPLE_CERT_P12_BASE64 }}
           CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
-        run: npx electron-builder --mac --arm64 --x64
+        run: npx electron-builder --mac --arm64 --x64 --publish never
 
       - name: Package macOS (unsigned fallback)
         if: steps.apple_check.outputs.sign != 'true'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --mac --arm64 --x64
+        run: npx electron-builder --mac --arm64 --x64 --publish never
 
       - name: Notarize and staple macOS DMGs
         if: steps.apple_check.outputs.sign == 'true' && steps.apple_check.outputs.notarize == 'true'
