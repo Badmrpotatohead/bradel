@@ -15,3 +15,10 @@ Append entries here after every prompt ships. See CLAUDE.md for format.
 **Commit:** bf51035
 **Files changed:** package.json, package-lock.json
 **Notes:** app.asar held a second copy of libraries Vite already bundles (162 MB of node_modules). Moving them to devDependencies: app.asar 180 MB → 7.1 MB, Windows installer 130 MB → 95 MB (the remainder is the Electron runtime). Checked by packaging the Windows installer and launching the packaged app: callouts, Mermaid, code highlighting, KaTeX, tables, icons and the Inter font all render. Also checked live reload's single-file watcher on Windows: it survives atomic saves, so no change there; not tested on macOS. Not changed: the asset protocol still serves any path (offered as a follow-up).
+
+## PROMPT #3 — Limit the asset server to images
+**Status:** ✅ Shipped
+**Date:** 2026-12-16
+**Commit:** 6e6f3fb
+**Files changed:** electron/main.ts, electron/pathUtils.ts, tests/safety.test.ts
+**Notes:** bradel-asset:// now serves only existing image files (extension checked on the requested path and its real path); HTML export inlining uses the same rule. Checked with 4 new unit tests and in the built app: embedded images and screenshot chips load; .env, .md and the system hosts file return 404. Images with no file extension will no longer load.
