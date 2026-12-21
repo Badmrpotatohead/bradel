@@ -29,3 +29,10 @@ Append entries here after every prompt ships. See CLAUDE.md for format.
 **Commit:** 2831d9b
 **Files changed:** .github/workflows/ci.yml
 **Notes:** Red CI runs on main were all the macOS job never getting a hosted runner (cancelled after 15 minutes in the queue); Ubuntu and Windows passed each time. Removed macOS from the CI matrix since CI only runs OS-independent unit tests and a build. Release workflow unchanged; it still builds on macOS and can hit the same queue delay.
+
+## PROMPT #5 — Release v1.0.1 (and stuck drop overlay)
+**Status:** ✅ Shipped
+**Date:** 2026-12-21
+**Commit:** c167f31 (overlay fix), 1db3da5 (version bump)
+**Files changed:** src/App.tsx, package.json, package-lock.json
+**Notes:** The user's installed v1.0.0 predates the double-click fix, so files opened behind the welcome screen; publishing v1.0.1 ships it. While preparing the release the user hit a second bug: the drop overlay stuck on screen after a drag left the window or was cancelled, and it also showed for text drags. Fixed and included. Checked with a simulated-drag test in the built Electron app: the old code failed 3 of 7 checks (leave window, text drag, cancelled drag), the fix passes all 7. 16 unit tests pass.
