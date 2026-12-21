@@ -696,17 +696,44 @@ export const App: React.FC = () => {
     handleToggleTheme,
   ]);
 
-  // Drag & drop Markdown files anywhere onto the window
+  // Drag & drop Markdown files anywhere onto the window.
+  // Only drags that carry files count: dragging selected text inside the
+  // document or the Source editor must keep working and must not show the overlay.
+  const isFileDrag = (e: React.DragEvent | DragEvent) =>
+    Array.from(e.dataTransfer?.types ?? []).includes('Files');
+
   const handleDragOver = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return;
     e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
     if (!isDragOver) setIsDragOver(true);
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
-    if (e.currentTarget === e.target) setIsDragOver(false);
+    // dragleave fires every time the pointer crosses into a child element, so
+    // hide the overlay only when the drag has actually left the window
+    // (relatedTarget is null when leaving the page or cancelling with Esc).
+    const next = e.relatedTarget as Node | null;
+    if (!next || !e.currentTarget.contains(next)) setIsDragOver(false);
   };
 
+  // Safety net: any drag that ends anywhere (drop outside, Esc, drop on a
+  // child that stops the event) clears the overlay.
+  useEffect(() => {
+    if (!isDragOver) return;
+    const clear = () => setIsDragOver(false);
+    window.addEventListener('dragend', clear);
+    window.addEventListener('drop', clear);
+    window.addEventListener('blur', clear);
+    return () => {
+      window.removeEventListener('dragend', clear);
+      window.removeEventListener('drop', clear);
+      window.removeEventListener('blur', clear);
+    };
+  }, [isDragOver]);
+
   const handleDrop = async (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return;
     e.preventDefault();
     setIsDragOver(false);
     const files = Array.from(e.dataTransfer.files);
