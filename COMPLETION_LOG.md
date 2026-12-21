@@ -43,3 +43,10 @@ Append entries here after every prompt ships. See CLAUDE.md for format.
 **Commit:** cc997a4
 **Files changed:** electron/main.ts, electron/pathUtils.ts, electron/preload.ts, src/App.tsx, src/components/MarkdownView.tsx, src/lib/markdown.ts, src/shared/types.ts, src/styles/app.css, tests/missing-images.test.ts
 **Notes:** Missing local images now show a "Screenshot not found" box and a banner with a count; "Find images folder…" lets the reader pick the folder (the image folder itself or its parent both work) and remembers it per document in prefs (imageFolders). Tested in the built app with a copy of the Exotherm critique that had no images beside it: 40 of 40 reported missing; after picking the folder all 25 embedded images loaded and the banner cleared; reopening the copy loaded them without asking. 26 unit tests pass. During testing the original critique folder moved from D:\exotherm-critique-2026-12-21-opus to D:\bondcraft-web-proof\exotherm-critique\2026-12-21_opus-5-6 (not by this session). Not released yet: needs a v1.0.2 tag to reach installers.
+
+## PROMPT #7 — Release v1.0.2
+**Status:** ✅ Shipped
+**Date:** 2026-12-21
+**Commit:** see the "Release 1.0.2" commit and tag v1.0.2
+**Files changed:** package.json, package-lock.json
+**Notes:** Publishes the missing-images feature (not-found boxes, banner, Find images folder…) in new installers via the v1.0.2 tag.
