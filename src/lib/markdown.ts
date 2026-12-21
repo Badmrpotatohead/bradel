@@ -17,6 +17,16 @@ export interface RenderMarkdownOptions {
   docPath: string;
   isElectron: boolean;
   resolvedImageChips?: Record<string, ResolvedAssetInfo>;
+  /** Folder to read relative image links from instead of the document's own folder. */
+  imageBaseDir?: string;
+  /** Resolved paths of local images known not to exist; these render as "not found" boxes. */
+  missingImages?: ReadonlySet<string>;
+}
+
+export interface LocalImageRef {
+  /** The link exactly as written in the Markdown. */
+  raw: string;
+  resolvedPath: string;
 }
 
 export interface RenderedMarkdownResult {
@@ -24,6 +34,8 @@ export interface RenderedMarkdownResult {
   headings: HeadingItem[];
   evidence: EvidenceImageItem[];
   imageChipCandidates: string[];
+  /** Every local image the document embeds or links to, missing or not. */
+  localImages: LocalImageRef[];
   wordCount: number;
   readingMinutes: number;
 }
@@ -43,6 +55,9 @@ const ALERT_ICONS: Record<string, string> = {
   warning: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
   caution: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>',
 };
+
+const MISSING_IMAGE_ICON =
+  '<svg class="bradel-missing-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" y1="2" x2="22" y2="22"/><path d="M10.41 10.41a2 2 0 1 1-2.83-2.83"/><line x1="13.5" y1="13.5" x2="6" y2="21"/><line x1="18" y1="12" x2="21" y2="15"/><path d="M3.59 3.59A1.99 1.99 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59"/><path d="M21 15V5a2 2 0 0 0-2-2H9"/></svg>';
 
 const INLINE_IMAGE_ICON =
   '<svg class="bradel-chip-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>';
@@ -217,6 +232,18 @@ export function renderMarkdownDocument(
   const evidence: EvidenceImageItem[] = [];
   const evidenceByKey = new Map<string, number>();
   const imageChipCandidates = extractInlineImageCandidates(rawMarkdown);
+  const localImages: LocalImageRef[] = [];
+  // Relative images resolve against the chosen images folder when there is one.
+  const imageDocPath = options.imageBaseDir
+    ? `${options.imageBaseDir.replace(/[\\/]+$/, '')}/_bradel_doc_.md`
+    : options.docPath;
+  const resolveImage = (rawHref: string) => {
+    const result = toAssetSrc(imageDocPath, rawHref, options.isElectron);
+    const isLocal = !isExternalHref(rawHref.trim()) || /^file:\/\//i.test(rawHref.trim());
+    if (isLocal && result.resolvedPath) localImages.push({ raw: rawHref.trim(), resolvedPath: result.resolvedPath });
+    const missing = isLocal && !!options.missingImages?.has(result.resolvedPath);
+    return { ...result, missing };
+  };
 
   const registerEvidence = (
     src: string,
@@ -309,9 +336,23 @@ export function renderMarkdownDocument(
 
         image({ href, title, text }) {
           const rawHref = href || '';
-          const { src, resolvedPath } = toAssetSrc(options.docPath, rawHref, options.isElectron);
+          const { src, resolvedPath, missing } = resolveImage(rawHref);
           const fileName = getBaseName(resolvedPath || rawHref);
           const caption = (text || title || '').trim();
+          if (missing) {
+            const captionText = caption && caption !== fileName ? `<span class="bradel-missing-caption">${escapeHtml(caption)}</span>` : '';
+            return `<figure class="bradel-figure bradel-missing-image" data-bradel-path="${escapeHtml(resolvedPath)}">
+              <div class="bradel-missing-body">
+                ${MISSING_IMAGE_ICON}
+                <div class="bradel-missing-text">
+                  <strong>Screenshot not found</strong>
+                  ${captionText}
+                  <code title="${escapeHtml(resolvedPath)}">${escapeHtml(rawHref.trim())}</code>
+                </div>
+                <button type="button" class="bradel-missing-find" data-bradel-find-images="1">Find images folder…</button>
+              </div>
+            </figure>`;
+          }
           const evIdx = registerEvidence(src, resolvedPath, caption || fileName, fileName, 'embedded');
 
           const captionHtml = caption
@@ -341,8 +382,11 @@ export function renderMarkdownDocument(
           }
 
           if (isImageHref(rawHref)) {
-            const { src, resolvedPath } = toAssetSrc(options.docPath, rawHref, options.isElectron);
+            const { src, resolvedPath, missing } = resolveImage(rawHref);
             const fileName = getBaseName(resolvedPath || rawHref);
+            if (missing) {
+              return `<span class="bradel-image-link is-missing" data-bradel-path="${escapeHtml(resolvedPath)}" title="Screenshot not found: ${escapeHtml(rawHref)}">${MISSING_IMAGE_ICON}<span>${labelHtml}</span></span>`;
+            }
             const evIdx = registerEvidence(src, resolvedPath, labelPlain || fileName, fileName, 'linked');
             return `<a href="${escapeHtml(rawHref)}" class="bradel-image-link" data-bradel-evidence-index="${evIdx}" data-bradel-path="${escapeHtml(resolvedPath)}" title="Open screenshot ${escapeHtml(fileName)}">${INLINE_IMAGE_ICON}<span>${labelHtml}</span></a>`;
           }
@@ -473,6 +517,7 @@ export function renderMarkdownDocument(
     headings,
     evidence,
     imageChipCandidates,
+    localImages,
     wordCount,
     readingMinutes,
   };

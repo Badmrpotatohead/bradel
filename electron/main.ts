@@ -10,6 +10,7 @@ import {
   getMimeType,
   isMarkdownPath,
   isSafeToOpenDirectly,
+  pickImageBaseDir,
   resolveMarkdownLocalPath,
   resolveServableImagePath,
 } from './pathUtils';
@@ -57,6 +58,8 @@ function loadPrefs(): PersistedPrefs {
       readingWidth: parsed.readingWidth ?? DEFAULT_PREFS.readingWidth,
       sidebarOpen: parsed.sidebarOpen ?? DEFAULT_PREFS.sidebarOpen,
       recentFiles: Array.isArray(parsed.recentFiles) ? parsed.recentFiles.slice(0, 20) : [],
+      imageFolders:
+        parsed.imageFolders && typeof parsed.imageFolders === 'object' ? parsed.imageFolders : {},
     };
   } catch {
     return { ...DEFAULT_PREFS };
@@ -86,6 +89,15 @@ function recordRecentFile(filePath: string, content: string): void {
   savePrefs(prefs);
 }
 
+function imageFolderKey(docPath: string): string {
+  return path.resolve(docPath).toLowerCase();
+}
+
+function savedImageFolder(docPath: string): string | undefined {
+  const dir = loadPrefs().imageFolders?.[imageFolderKey(docPath)];
+  return dir && fs.existsSync(dir) ? dir : undefined;
+}
+
 function readDocumentFromDisk(filePath: string): LoadedDocument {
   const normalized = path.resolve(filePath);
   const content = fs.readFileSync(normalized, 'utf-8');
@@ -98,6 +110,7 @@ function readDocumentFromDisk(filePath: string): LoadedDocument {
     content,
     mtimeMs: stat.mtimeMs,
     sizeBytes: stat.size,
+    imageBaseDir: savedImageFolder(normalized),
   };
 }
 
@@ -580,6 +593,38 @@ ipcMain.handle('bradel:unwatch-file', (_event, filePath: string) => {
 });
 
 ipcMain.handle('bradel:get-prefs', () => loadPrefs());
+
+ipcMain.handle('bradel:find-missing-images', (_event, paths: unknown): string[] => {
+  if (!Array.isArray(paths)) return [];
+  return paths
+    .slice(0, 2000)
+    .filter((p): p is string => typeof p === 'string' && p.length > 0)
+    .filter((p) => !resolveServableImagePath(p));
+});
+
+ipcMain.handle('bradel:choose-images-folder', async (_event, docPath: string, missingHrefs: string[]) => {
+  if (typeof docPath !== 'string' || !docPath || !Array.isArray(missingHrefs)) return null;
+  const win = mainWindow ?? BrowserWindow.getFocusedWindow();
+  const result = await dialog.showOpenDialog(win!, {
+    title: `Find the images for ${path.basename(docPath)}`,
+    buttonLabel: 'Use This Folder',
+    defaultPath: path.dirname(docPath),
+    properties: ['openDirectory'],
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  const hrefs = missingHrefs.filter((h): h is string => typeof h === 'string');
+  const picked = pickImageBaseDir(result.filePaths[0], hrefs);
+  if (!picked) return { baseDir: null, found: 0, total: hrefs.length };
+  const prefs = loadPrefs();
+  const folders = { ...(prefs.imageFolders ?? {}) };
+  delete folders[imageFolderKey(docPath)];
+  folders[imageFolderKey(docPath)] = picked.baseDir;
+  // Keep the most recent 200 choices.
+  const keys = Object.keys(folders);
+  for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete folders[k];
+  savePrefs({ ...prefs, imageFolders: folders });
+  return { baseDir: picked.baseDir, found: picked.found, total: hrefs.length };
+});
 
 ipcMain.handle('bradel:set-prefs', (_event, partial: Partial<PersistedPrefs>) => {
   const next = { ...loadPrefs(), ...partial };

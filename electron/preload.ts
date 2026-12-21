@@ -11,6 +11,9 @@ const api: BradelAPI = {
   watchFile: (filePath: string) => ipcRenderer.invoke('bradel:watch-file', filePath),
   unwatchFile: (filePath: string) => ipcRenderer.invoke('bradel:unwatch-file', filePath),
   getPrefs: () => ipcRenderer.invoke('bradel:get-prefs'),
+  findMissingImages: (paths: string[]) => ipcRenderer.invoke('bradel:find-missing-images', paths),
+  chooseImagesFolder: (docPath: string, missingHrefs: string[]) =>
+    ipcRenderer.invoke('bradel:choose-images-folder', docPath, missingHrefs),
   setPrefs: (partial: Partial<PersistedPrefs>) => ipcRenderer.invoke('bradel:set-prefs', partial),
   resolveImageCandidates: (docPath: string, candidates: string[]) =>
     ipcRenderer.invoke('bradel:resolve-image-candidates', docPath, candidates),

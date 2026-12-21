@@ -200,3 +200,47 @@ export function getMimeType(filePath: string): string {
     default: return 'application/octet-stream';
   }
 }
+
+/**
+ * Work out which folder a document's relative image links should be read
+ * from, given a folder the person picked. They may pick the folder that
+ * holds the images' own folder (`evidence/a.png` -> pick the parent) or the
+ * image folder itself (pick `evidence`), so the picked folder and up to two
+ * of its parents are tried, and the one that finds the most images wins.
+ * Returns null when none of the images are found there.
+ */
+export function pickImageBaseDir(
+  chosenDir: string,
+  relativeHrefs: string[],
+): { baseDir: string; found: number } | null {
+  const rels = relativeHrefs
+    .map((h) => stripQueryAndHash(h.trim()))
+    .filter((h) => h && !path.isAbsolute(h) && !/^[a-z][a-z0-9+.-]*:/i.test(h))
+    .map((h) => {
+      try {
+        return decodeURIComponent(h);
+      } catch {
+        return h;
+      }
+    });
+  if (rels.length === 0) return null;
+
+  const candidates: string[] = [];
+  let dir = path.resolve(chosenDir);
+  for (let i = 0; i < 3; i++) {
+    candidates.push(dir);
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+
+  let best: { baseDir: string; found: number } | null = null;
+  for (const base of candidates) {
+    let found = 0;
+    for (const rel of rels) {
+      if (resolveServableImagePath(path.join(base, rel))) found++;
+    }
+    if (found > 0 && (!best || found > best.found)) best = { baseDir: base, found };
+  }
+  return best;
+}
