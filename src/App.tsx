@@ -10,6 +10,7 @@ import {
   FileText,
   FolderOpen,
   Image as ImageIcon,
+  ImageOff,
   Link2,
   Maximize2,
   Minimize2,
@@ -48,6 +49,10 @@ interface DocumentTab {
   viewMode: ViewMode;
   externalUpdate: LoadedDocument | null;
   resolvedImageChips: Record<string, ResolvedAssetInfo>;
+  /** Folder relative images are read from, when the person picked one. */
+  imageBaseDir?: string;
+  /** Resolved paths of this document's local images that do not exist. */
+  missingImages?: string[];
 }
 
 let tabSeq = 1;
@@ -63,6 +68,7 @@ function createTabFromDoc(doc: LoadedDocument): DocumentTab {
     viewMode: 'read',
     externalUpdate: null,
     resolvedImageChips: {},
+    imageBaseDir: doc.imageBaseDir,
   };
 }
 
@@ -307,8 +313,75 @@ export const App: React.FC = () => {
       docPath: activeTab.filePath,
       isElectron,
       resolvedImageChips: activeTab.resolvedImageChips,
+      imageBaseDir: activeTab.imageBaseDir,
+      missingImages: new Set(activeTab.missingImages ?? []),
     });
   }, [activeTab, isElectron]);
+
+  // Find which of the document's local images don't exist, so they render as
+  // "Screenshot not found" boxes instead of broken pictures. Re-checked when
+  // the set of image paths changes or the file is reloaded from disk.
+  const localImagePaths = useMemo(
+    () => (rendered ? Array.from(new Set(rendered.localImages.map((i) => i.resolvedPath))) : []),
+    [rendered],
+  );
+  const localImageKey = localImagePaths.join('\n');
+  const activeTabIdForImages = activeTab?.id;
+  const activeTabFilePath = activeTab?.filePath;
+  const activeTabMtime = activeTab?.mtimeMs;
+  useEffect(() => {
+    if (!isElectron || !window.bradel || !activeTabIdForImages || !activeTabFilePath) return;
+    const tabId = activeTabIdForImages;
+    const paths = localImageKey ? localImageKey.split('\n') : [];
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void window.bradel!.findMissingImages(paths).then((missing) => {
+        if (cancelled) return;
+        setTabs((prev) =>
+          prev.map((t) => {
+            if (t.id !== tabId) return t;
+            const current = t.missingImages ?? [];
+            if (current.length === missing.length && current.every((p, i) => p === missing[i])) return t;
+            return { ...t, missingImages: missing };
+          }),
+        );
+      });
+    }, 60);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isElectron, activeTabIdForImages, activeTabFilePath, activeTabMtime, localImageKey]);
+
+  const missingImageCount = activeTab?.missingImages?.length ?? 0;
+
+  const handleFindImagesFolder = useCallback(async () => {
+    const tab = activeTab;
+    if (!tab?.filePath || !window.bradel || !rendered) return;
+    const missingSet = new Set(tab.missingImages ?? []);
+    const hrefs = Array.from(
+      new Set(rendered.localImages.filter((i) => missingSet.has(i.resolvedPath)).map((i) => i.raw)),
+    );
+    if (hrefs.length === 0) return;
+    const result = await window.bradel.chooseImagesFolder(tab.filePath, hrefs);
+    if (!result) return;
+    if (!result.baseDir) {
+      showToast(
+        hrefs.length === 1
+          ? 'The missing image is not in that folder.'
+          : `None of the ${hrefs.length} missing images are in that folder.`,
+        'error',
+      );
+      return;
+    }
+    const baseDir = result.baseDir;
+    setTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, imageBaseDir: baseDir, missingImages: [] } : t)));
+    showToast(
+      result.found === result.total
+        ? `Found all ${result.total} missing images.`
+        : `Found ${result.found} of ${result.total} missing images.`,
+    );
+  }, [activeTab, rendered, showToast]);
 
   // Automatically resolve inline-code screenshot filename candidates (e.g. `08_shift1_loading_or_intro.png`)
   useEffect(() => {
@@ -1124,6 +1197,31 @@ export const App: React.FC = () => {
                         if (window.bradel) void window.bradel.openExternal(url);
                         else window.open(url, '_blank', 'noopener,noreferrer');
                       }}
+                      onFindImagesFolder={isElectron && activeTab.filePath ? () => void handleFindImagesFolder() : undefined}
+                      notice={
+                        isElectron && activeTab.filePath && missingImageCount > 0 ? (
+                          <div className="bradel-missing-banner" role="status">
+                            <ImageOff size={16} strokeWidth={1.7} aria-hidden="true" />
+                            <span>
+                              <strong>
+                                {missingImageCount === localImagePaths.length
+                                  ? missingImageCount === 1
+                                    ? 'The image wasn’t found'
+                                    : `None of the ${missingImageCount} images were found`
+                                  : missingImageCount === 1
+                                    ? `1 of ${localImagePaths.length} images wasn’t found`
+                                    : `${missingImageCount} of ${localImagePaths.length} images weren’t found`}
+                              </strong>{' '}
+                              {activeTab.imageBaseDir
+                                ? `in ${activeTab.imageBaseDir}.`
+                                : 'next to this document. It may have been moved or copied without its images folder.'}
+                            </span>
+                            <button type="button" className="bradel-missing-banner-btn" onClick={() => void handleFindImagesFolder()}>
+                              Find images folder…
+                            </button>
+                          </div>
+                        ) : null
+                      }
                       scrollContainerRef={scrollContainerRef}
                       articleRef={articleRef}
                     />

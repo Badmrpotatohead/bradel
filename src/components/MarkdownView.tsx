@@ -15,6 +15,10 @@ interface MarkdownViewProps {
   onOpenLocalMarkdown: (filePath: string) => void;
   onOpenLocalFile: (filePath: string) => void;
   onOpenExternal: (url: string) => void;
+  /** Opens the "Find images folder" dialog; absent outside the desktop app. */
+  onFindImagesFolder?: () => void;
+  /** Shown above the document, inside the scrolling area. */
+  notice?: React.ReactNode;
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
   articleRef: React.RefObject<HTMLElement | null>;
 }
@@ -34,6 +38,8 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
   onOpenLocalMarkdown,
   onOpenLocalFile,
   onOpenExternal,
+  onFindImagesFolder,
+  notice,
   scrollContainerRef,
   articleRef,
 }) => {
@@ -253,6 +259,13 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
       return;
     }
 
+    // 2b. "Find images folder…" on a missing-image box
+    if (target.closest('[data-bradel-find-images]')) {
+      e.preventDefault();
+      onFindImagesFolder?.();
+      return;
+    }
+
     // 3. Embedded image, clickable image link, or auto-linked screenshot chip -> open Lightbox
     const evidenceEl = target.closest<HTMLElement>('[data-bradel-evidence-index]');
     if (evidenceEl) {
@@ -303,6 +316,7 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
 
   return (
     <div className="bradel-reader-scroll" ref={scrollContainerRef}>
+      {notice && <div className={`bradel-reader-notice${readingWidth === 'wide' ? ' is-wide' : ''}`}>{notice}</div>}
       <article
         ref={articleRef}
         className={`bradel-prose${readingWidth === 'wide' ? ' is-wide' : ''}`}

@@ -13,6 +13,8 @@ export interface PersistedPrefs {
   readingWidth: ReadingWidth;
   sidebarOpen: boolean;
   recentFiles: RecentFileEntry[];
+  /** Folder to read a document's relative images from, keyed by lower-cased document path. */
+  imageFolders?: Record<string, string>;
 }
 
 export interface LoadedDocument {
@@ -22,6 +24,8 @@ export interface LoadedDocument {
   content: string;
   mtimeMs: number;
   sizeBytes: number;
+  /** Folder chosen earlier with "Find images folder…", if any. */
+  imageBaseDir?: string;
 }
 
 export interface ResolvedAssetInfo {
@@ -58,6 +62,13 @@ export interface BradelAPI {
   watchFile: (filePath: string) => Promise<void>;
   unwatchFile: (filePath: string) => Promise<void>;
   getPrefs: () => Promise<PersistedPrefs>;
+  /** Returns the paths in `paths` that are not image files Bradel can show. */
+  findMissingImages: (paths: string[]) => Promise<string[]>;
+  /** Asks for the folder holding a document's images; null when cancelled. */
+  chooseImagesFolder: (
+    docPath: string,
+    missingHrefs: string[],
+  ) => Promise<{ baseDir: string; found: number; total: number } | { baseDir: null; found: 0; total: number } | null>;
   setPrefs: (partial: Partial<PersistedPrefs>) => Promise<PersistedPrefs>;
   resolveImageCandidates: (docPath: string, candidates: string[]) => Promise<Record<string, ResolvedAssetInfo>>;
   resolveLocalPath: (docPath: string, href: string) => Promise<ResolvedAssetInfo>;
